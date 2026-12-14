@@ -3,10 +3,10 @@
 /**
  * Auditron v1.0.0
  * Author: Timothy Lorens (tlorens@corevitals.com)
- * File: DebugModeCheck.php
+ * File: InsecureFirewallCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 3:32 pm
+ * Last Modified: Monday December 28th 2026, 5:19 pm
  * Modified By: Timothy Lorens (tlorens@corevitals.com>)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
@@ -17,47 +17,49 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
-use Symfony\Component\Yaml\Exception\ParseException;
-use Symfony\Component\Yaml\Yaml;
 
-final class InsecureFirewallCheck extends AbstractCheck
+final class InsecureFirewallCheck extends AbstractConfigCheck
 {
+    protected const SECTION  = 'security';
+    protected const SETTINGS = ['firewalls', 'access_control'];
+
     public function getName(): string
     {
-        return 'Security Configuration (security.yaml) Audit';
+        return 'Firewall and Access Control Audit';
     }
 
     public function getDescription(): string
     {
-        return 'Scans security.yaml for stateful APIs, disabled CSRF protection, and weak access controls.';
+        return 'Scans security configuration for stateful APIs, disabled CSRF protection, and weak access controls.';
     }
 
-    public function run(): CheckResult
+    protected function inspect(array $security): CheckResult
     {
-        $yamlPath = getcwd() . DIRECTORY_SEPARATOR . 'config/packages/security.yaml';
-
-        if (!file_exists($yamlPath)) {
-            return $this->skip(['No configuration found at config/packages/security.yaml.']);
-        }
-
-        try {
-            $parsed = Yaml::parseFile($yamlPath);
-        } catch (ParseException $e) {
-            return $this->fail([sprintf('Failed to parse security.yaml: %s', $e->getMessage())]);
-        }
-
         $violations = [];
-        $security = $parsed['security'] ?? [];
 
-        // 1. Audit Firewalls
-        $firewalls = $security['firewalls'] ?? [];
+        // Audit Firewalls
+        $firewalls      = $security['firewalls'] ?? [];
+        $accessControls = $security['access_control'] ?? [];
+
+        if (self::isDynamic($firewalls)) {
+            $firewalls = [];
+        }
+
+        if (self::isDynamic($accessControls)) {
+            $accessControls = [];
+        }
+
+        if (! is_array($firewalls) || !is_array($accessControls)) {
+            return $this->fail(['Expected firewall and access control configuration to be arrays.']);
+        }
+
         foreach ($firewalls as $name => $config) {
             if ($name === 'dev') {
                 continue; // Standard dev firewall is ignored
             }
 
             // Verify API statelessness
-            if (isset($config['pattern']) && str_contains($config['pattern'], '^/api')) {
+            if (is_string($config['pattern'] ?? null) && str_contains($config['pattern'], '^/api')) {
                 if (isset($config['stateless']) && $config['stateless'] === false) {
                     $violations[] = sprintf('Firewall "%s" governs API routes but is not strictly stateless (stateless: false).', $name);
                 }
@@ -71,12 +73,11 @@ final class InsecureFirewallCheck extends AbstractCheck
             }
         }
 
-        // 2. Audit Access Controls
-        $accessControls = $security['access_control'] ?? [];
+        // Audit Access Controls
         foreach ($accessControls as $index => $ac) {
             $path = $ac['path'] ?? '';
 
-            if ($path !== '') {
+            if (is_string($path) && $path !== '' && !self::isDynamic($path)) {
                 // Verify strict regex boundaries
                 if (!str_starts_with($path, '^')) {
                     $violations[] = sprintf(
@@ -88,7 +89,7 @@ final class InsecureFirewallCheck extends AbstractCheck
 
                 // Verify HTTPS enforcement on sensitive domains
                 if (preg_match('/(profile|admin|account|billing|secure)/i', $path)) {
-                    if (!isset($ac['requires_channel']) || $ac['requires_channel'] !== 'https') {
+                    if (!self::isDynamic($ac['requires_channel'] ?? null) && ($ac['requires_channel'] ?? null) !== 'https') {
                         $violations[] = sprintf(
                             'Access control rule #%d (path: "%s") governs sensitive routes but does not enforce defense-in-depth (requires_channel: https).',
                             $index + 1,
@@ -99,10 +100,10 @@ final class InsecureFirewallCheck extends AbstractCheck
             }
         }
 
-        if (!empty($violations)) {
+        if (! empty($violations)) {
             return $this->fail($violations);
         }
 
-        return $this->pass(['security.yaml configuration passes strict baseline audits.']);
+        return $this->pass(['No firewall or access control violations found.']);
     }
 }

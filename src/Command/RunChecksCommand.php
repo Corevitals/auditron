@@ -16,11 +16,14 @@ declare(strict_types=1);
 
 namespace Corevitals\Auditron\Command;
 
+use Corevitals\Auditron\Check\AbstractConfigCheck;
+use Corevitals\Auditron\Config\SymfonyConfigResolver;
 use Corevitals\Auditron\Contract\CheckInterface;
 use Corevitals\Auditron\Domain\CheckStatus;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
@@ -33,17 +36,28 @@ final class RunChecksCommand extends Command
     /** @param iterable<CheckInterface> $checks */
     public function __construct(private readonly iterable $checks) { parent::__construct(); }
 
+    protected function configure(): void
+    {
+        $this->addOption('env', null, InputOption::VALUE_REQUIRED, 'Symfony configuration environment', 'prod');
+    }
+
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $io = new SymfonyStyle($input, $output);
-        $io->writeln('Scanning Symfony application...');
+        try {
+            $resolver = new SymfonyConfigResolver(getcwd(), $input->getOption('env'));
+        } catch (\InvalidArgumentException $e) {
+            $io->error($e->getMessage());
+            return Command::INVALID;
+        }
+        $io->writeln("Scanning Symfony application (configuration: $resolver->environment)...");
         $io->newLine();
 
         $results = [];
         $stats = ['passed' => 0, 'failed' => 0, 'warning' => 0, 'skipped' => 0];
 
         foreach ($this->checks as $check) {
-            $result    = $check->run();
+            $result = $check instanceof AbstractConfigCheck ? $check->runWithConfig($resolver) : $check->run();
             $results[] = $result;
             $stats[$result->status->value]++;
 
@@ -64,9 +78,9 @@ final class RunChecksCommand extends Command
             $stats['failed']
         ));
 
-        // Display failure details at the bottom so they aren't lost
+        // Display failure and warning details at the bottom so they aren't lost
         foreach ($results as $result) {
-            if (!$result->isSuccessful() && !empty($result->messages)) {
+            if (in_array($result->status, [CheckStatus::FAILED, CheckStatus::WARNING], true) && !empty($result->messages)) {
                 $io->section(sprintf('Issue in: %s', $result->checkName));
                 $io->listing($result->messages);
 

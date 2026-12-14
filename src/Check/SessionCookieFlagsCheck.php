@@ -6,7 +6,7 @@
  * File: SessionCookieFlagsCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 4:05 pm
+ * Last Modified: Monday December 28th 2026, 5:19 pm
  * Modified By: Timothy Lorens (tlorens@corevitals.com>)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
@@ -17,11 +17,12 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
-use Symfony\Component\Yaml\Exception\ParseException;
-use Symfony\Component\Yaml\Yaml;
 
-final class SessionCookieFlagsCheck extends AbstractCheck
+final class SessionCookieFlagsCheck extends AbstractConfigCheck
 {
+    protected const SECTION  = 'framework';
+    protected const SETTINGS = ['session'];
+
     public function getName(): string
     {
         return 'Session Cookie Flags Audit';
@@ -29,26 +30,14 @@ final class SessionCookieFlagsCheck extends AbstractCheck
 
     public function getDescription(): string
     {
-        return 'Scans framework.yaml to ensure session cookies enforce HttpOnly, Secure, and SameSite policies to mitigate XSS and CSRF.';
+        return 'Scans framework configuration to ensure session cookies enforce HttpOnly, Secure, and SameSite policies to mitigate XSS and CSRF.';
     }
 
-    public function run(): CheckResult
+    protected function inspect(array $framework): CheckResult
     {
-        $yamlPath = getcwd() . DIRECTORY_SEPARATOR . 'config/packages/framework.yaml';
+        $session = $framework['session'] ?? null;
 
-        if (!file_exists($yamlPath)) {
-            return $this->skip(['No configuration found at config/packages/framework.yaml.']);
-        }
-
-        try {
-            $parsed = Yaml::parseFile($yamlPath);
-        } catch (ParseException $e) {
-            return $this->fail([sprintf('Failed to parse framework.yaml: %s', $e->getMessage())]);
-        }
-
-        $session = $parsed['framework']['session'] ?? null;
-
-        if (!is_array($session)) {
+        if (! is_array($session)) {
             return $this->skip(['No explicit session configuration found. Assuming secure framework defaults.']);
         }
 
@@ -73,7 +62,7 @@ final class SessionCookieFlagsCheck extends AbstractCheck
         $sameSite = $session['cookie_samesite'] ?? null;
         if ($sameSite === null) {
             $violations[] = 'Session configuration does not explicitly define a cookie_samesite policy. Expected "lax" or "strict".';
-        } else {
+        } elseif (!self::isDynamic($sameSite)) {
             $normalizedSameSite = strtolower((string) $sameSite);
             if (!in_array($normalizedSameSite, ['lax', 'strict', 'auto'], true)) {
                 $violations[] = sprintf(
@@ -83,11 +72,11 @@ final class SessionCookieFlagsCheck extends AbstractCheck
             }
         }
 
-        if (!empty($violations)) {
+        if (! empty($violations)) {
             return $this->fail($violations);
         }
 
-        if (!empty($warnings)) {
+        if (! empty($warnings)) {
             return $this->warning($warnings);
         }
 

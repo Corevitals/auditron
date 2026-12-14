@@ -48,6 +48,22 @@ Run Auditron from the root of your Symfony project:
 php bin/auditron
 ```
 
+### Symfony configuration environment
+
+Auditron defaults to `prod`. Select another environment from the project root with `vendor/bin/auditron --env=test`.
+
+The CSRF, session cookie, firewall, and password hasher checks share one configuration snapshot. The option applies only to these checks. It does not change the process environment or the separate dotenv checks.
+
+Auditron reads YAML in this order, following Symfony's [configuration conventions](https://symfony.com/doc/7.4/configuration.html).
+
+1. Files directly in `config/packages/`, sorted by name
+2. Files in `config/packages/<env>/`
+3. `config/services.yaml` and `config/services_<env>.yaml`
+
+Within each file, local imports load first, followed by base settings and then the matching `when@<env>` block. Later scalar values override earlier ones. Mappings merge recursively and lists such as `access_control` append in order.
+
+This is a static approximation. Auditron does not boot the kernel, execute PHP configuration, read runtime secrets, or reproduce bundle-specific normalization and defaults. Unsupported files such as PHP and XML, unresolved imports, and dynamic settings in inspected sections produce warnings. Malformed YAML, circular imports, and missing required import files fail the configuration checks.
+
 Example:
 
 ```text

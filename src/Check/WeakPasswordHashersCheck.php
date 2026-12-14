@@ -6,7 +6,7 @@
  * File: WeakPasswordHashersCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 3:54 pm
+ * Last Modified: Monday December 28th 2026, 5:19 pm
  * Modified By: Timothy Lorens (tlorens@corevitals.com>)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
@@ -17,11 +17,12 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
-use Symfony\Component\Yaml\Exception\ParseException;
-use Symfony\Component\Yaml\Yaml;
 
-final class WeakPasswordHashersCheck extends AbstractCheck
+final class WeakPasswordHashersCheck extends AbstractConfigCheck
 {
+    protected const SECTION  = 'security';
+    protected const SETTINGS = ['password_hashers'];
+
     /**
      * A list of cryptographically broken or insecure hashing algorithms.
      */
@@ -38,24 +39,20 @@ final class WeakPasswordHashersCheck extends AbstractCheck
 
     public function getDescription(): string
     {
-        return 'Scans security.yaml to ensure no deprecated or cryptographically weak password hashing algorithms are in use.';
+        return 'Scans security configuration to ensure no deprecated or cryptographically weak password hashing algorithms are in use.';
     }
 
-    public function run(): CheckResult
+    protected function inspect(array $security): CheckResult
     {
-        $yamlPath = getcwd() . DIRECTORY_SEPARATOR . 'config/packages/security.yaml';
+        $hashers = $security['password_hashers'] ?? [];
 
-        if (!file_exists($yamlPath)) {
-            return $this->skip(['No configuration found at config/packages/security.yaml.']);
+        if (self::isDynamic($hashers)) {
+            return $this->warning(['Cannot resolve password hashers.']);
         }
 
-        try {
-            $parsed = Yaml::parseFile($yamlPath);
-        } catch (ParseException $e) {
-            return $this->fail([sprintf('Failed to parse security.yaml: %s', $e->getMessage())]);
+        if (! is_array($hashers)) {
+            return $this->fail(['Expected password_hashers to be a mapping.']);
         }
-
-        $hashers = $parsed['security']['password_hashers'] ?? [];
 
         if (empty($hashers)) {
             return $this->pass(['No password hashers are explicitly configured.']);
@@ -69,7 +66,7 @@ final class WeakPasswordHashersCheck extends AbstractCheck
             // Symfony allows hashers to be defined as a simple string or a detailed array
             if (is_string($config)) {
                 $algorithm = strtolower($config);
-            } elseif (is_array($config) && isset($config['algorithm'])) {
+            } elseif (is_array($config) && is_string($config['algorithm'] ?? null)) {
                 $algorithm = strtolower((string) $config['algorithm']);
             }
 
@@ -82,7 +79,7 @@ final class WeakPasswordHashersCheck extends AbstractCheck
             }
         }
 
-        if (!empty($violations)) {
+        if (! empty($violations)) {
             return $this->fail($violations);
         }
 
