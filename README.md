@@ -8,21 +8,23 @@ Designed specifically for the Symfony ecosystem, Auditron provides fast, actiona
 
 ## Features
 
-Current inspections include:
+Auditron runs 15 checks. See the [changelog](CHANGELOG.md) for changes in v1.1.0.
 
 | Check                              | Description                                                                                            |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | **Autoload Files**                 | Detects Composer autoloaded files that execute automatically and may introduce unnecessary risk.       |
-| **Composer Security**              | Reviews Composer configuration for insecure settings and unsafe practices.                             |
-| **CSRF Configuration**             | Ensures CSRF protection is enabled where appropriate.                                                  |
+| **Composer Security**              | Runs Composer audit against locked dependencies.                             |
+| **CSRF Configuration**             | Flags explicitly disabled global CSRF protection.                                                  |
+| **Debug Mode** | Checks for development settings in `.env` and `.env.local`. |
+| **Firewall and Access Control** | Reviews login CSRF settings, API session policies and access rules. |
 | **Environment Variable Security**  | Detects insecure handling of environment variables and sensitive configuration.                        |
 | **Exception Leak Detection**       | Identifies configurations that may expose stack traces or internal application details.                |
 | **File Permissions**               | Checks for insecure permissions on application files and directories.                                  |
-| **Forbidden Functions**            | Detects usage of dangerous PHP functions such as `eval()`, `exec()`, `shell_exec()`, and similar APIs. |
+| **Forbidden Functions**            | Detects usage of dangerous PHP functions such as `exec()`, `shell_exec()`, and `var_dump()`. |
 | **.gitignore Security**            | Verifies that sensitive files are excluded from version control.                                       |
 | **Hardcoded Secrets**              | Searches for API keys, passwords, tokens, private keys, and other embedded secrets.                    |
 | **Insecure Deserialization**       | Detects potentially dangerous unserialization patterns.                                                |
-| **Sensitive Information Exposure** | Finds files and configuration that may unintentionally expose sensitive data.                          |
+| **Sensitive Information Exposure** | Flags runtime INI changes and possible logging of sensitive data.                          |
 | **Session Cookie Security**        | Verifies secure cookie flags such as `Secure`, `HttpOnly`, and `SameSite`.                             |
 | **Weak Password Hashers**          | Detects insecure password hashing algorithms and outdated hasher configuration.                        |
 
@@ -32,28 +34,46 @@ Additional security checks will be added over time.
 
 ## Installation
 
-Install via Composer:
+Auditron requires PHP 8.2 or later, Composer 2.2 or later, and Symfony components from the 6.x or 7.x series. The dependency check also needs a Composer CLI on your PATH that supports `composer audit --locked`.
+
+From the root of your Symfony project, install Auditron as a development dependency.
 
 ```bash
-composer require --dev corevitals/auditron
+composer require --dev corevitals/auditron:^1.1
 ```
 
----
+Composer normally installs the launcher in `vendor/bin`. On macOS or Linux, create a project-local link once so you can run `php bin/auditron`. Skip this step if Composer already installs binaries in `bin` or you are working in the Auditron repository.
+
+```bash
+mkdir -p bin
+ln -s ../vendor/bin/auditron bin/auditron
+```
+
+Keep the relative link in version control if teammates and CI should use the same command. If your project uses a custom Composer binary directory, adjust the link target accordingly. On systems without symlink support, create `bin/auditron` with this PHP launcher for the default Composer layout.
+
+```php
+<?php
+require __DIR__ . '/../vendor/bin/auditron';
+```
 
 ## Usage
 
-Run Auditron from the root of your Symfony project:
+Run Auditron from the root of your Symfony project.
 
 ```bash
 php bin/auditron
+php bin/auditron --version
+php bin/auditron --help
 ```
+
+The version comes from Composer's installed package metadata. A source checkout can display a development branch name.
 
 ### JSON reporting
 
 Text is the default. To save a machine-readable report from the project root, redirect standard output.
 
 ```bash
-vendor/bin/auditron --env=prod --format=json > auditron-report.json
+php bin/auditron --env=prod --format=json > auditron-report.json
 ```
 
 The report is a single JSON object with `schemaVersion` (currently `1`), `environment`, `summary`, and `checks`. The summary contains `totalChecks`, `byStatus`, `totalFindings`, and `bySeverity`. Each check includes `checkName`, `status`, `messages`, and `findings`. Findings include all available metadata regardless of verbosity. Missing optional fields are `null`.
@@ -68,7 +88,7 @@ A failed check still produces a complete report and returns exit code 1. In CI, 
 
 ### Symfony configuration environment
 
-Auditron defaults to `prod`. Select another environment from the project root with `vendor/bin/auditron --env=test`.
+Auditron defaults to `prod`. Select another environment from the project root with `php bin/auditron --env=test`.
 
 The CSRF, session cookie, firewall, and password hasher checks share one configuration snapshot. The option applies only to these checks. It does not change the process environment or the separate dotenv checks.
 
@@ -86,7 +106,7 @@ This is a static approximation. Auditron does not boot the kernel, execute PHP c
 
 A check can produce several findings. Each has a stable rule ID, a message, a severity (critical, high, medium, low, or info), and a confidence level (high, medium, or low). Severity describes impact. Confidence describes how certain the scanner is about the match.
 
-Run `vendor/bin/auditron -v` to include available file locations, CWE references, and documentation links. Merged configuration may have no single source location.
+Run `php bin/auditron -v` to include available file locations, CWE references, and documentation links. Merged configuration may have no single source location.
 
 ```text
 15 checks performed | 11 passed | 0 warnings | 1 failed | 3 skipped
@@ -129,9 +149,7 @@ Future inspections may include:
 * Doctrine entity security
 * File upload validation
 * Security voter analysis
-* Firewall configuration auditing
 * Access control verification
-* Dependency vulnerability integration
 * Secret manager detection
 * Docker and container security
 * CI/CD security validation

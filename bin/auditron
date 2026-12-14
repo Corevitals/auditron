@@ -3,7 +3,7 @@
 
 declare(strict_types=1);
 
-require __DIR__ . '/../vendor/autoload.php';
+use Composer\InstalledVersions;
 
 use Corevitals\Auditron\Check\AutoloadFilesCheck;
 use Corevitals\Auditron\Check\ComposerSecurityCheck;
@@ -23,7 +23,12 @@ use Corevitals\Auditron\Check\WeakPasswordHashersCheck;
 use Corevitals\Auditron\Command\RunChecksCommand;
 use Symfony\Component\Console\Application;
 
-$application = new Application('Auditron Symfony Security Checker', '1.0.0');
+require $GLOBALS['_composer_autoload_path'] ?? __DIR__ . '/../vendor/autoload.php';
+
+$application = new Application(
+    'Auditron Symfony Security Checker',
+    InstalledVersions::getPrettyVersion('corevitals/auditron') ?? 'dev',
+);
 
 // As the application grows, we can replace this array with a lightweight
 // Dependency Injection Container to automatically tag and inject CheckInterface services.
