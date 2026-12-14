@@ -6,8 +6,8 @@
  * File: WeakPasswordHashersCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Monday December 28th 2026, 5:19 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:09 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 
 final class WeakPasswordHashersCheck extends AbstractConfigCheck
 {
@@ -47,11 +49,14 @@ final class WeakPasswordHashersCheck extends AbstractConfigCheck
         $hashers = $security['password_hashers'] ?? [];
 
         if (self::isDynamic($hashers)) {
-            return $this->warning(['Cannot resolve password hashers.']);
+            // AbstractConfigCheck emits the unresolved setting finding.
+            return $this->skip();
         }
 
         if (! is_array($hashers)) {
-            return $this->fail(['Expected password_hashers to be a mapping.']);
+            return $this->fail([new Finding(
+                'AUD-HASH-003', Severity::INFO, 'Expected password_hashers to be a mapping.',
+            )]);
         }
 
         if (empty($hashers)) {
@@ -71,10 +76,16 @@ final class WeakPasswordHashersCheck extends AbstractConfigCheck
             }
 
             if ($algorithm !== null && in_array($algorithm, self::WEAK_ALGORITHMS, true)) {
-                $violations[] = sprintf(
-                    'The entity/interface "%s" is configured to use the weak hashing algorithm "%s". Expected "auto", "sodium", or "argon2id".',
-                    $class,
-                    $algorithm
+                $violations[] = new Finding(
+                    'AUD-HASH-001', Severity::HIGH,
+                    sprintf(
+                        'The entity/interface "%s" is configured to use the weak hashing algorithm "%s". Expected "auto", "sodium", or "argon2id".',
+                        $class,
+                        $algorithm
+                    ),
+                    cwe: 'CWE-916',
+                    documentationUrl: 'https://symfony.com/doc/current/security/passwords.html',
+                    remediation: 'Use the auto password hasher and migrate existing hashes.',
                 );
             }
         }

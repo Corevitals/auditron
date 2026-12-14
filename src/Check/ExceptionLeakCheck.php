@@ -6,8 +6,8 @@
  * File: ExceptionLeakCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 4:57 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:08 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use Symfony\Component\Finder\Finder;
 
 final class ExceptionLeakCheck extends AbstractCheck
@@ -48,6 +51,10 @@ final class ExceptionLeakCheck extends AbstractCheck
     public function run(): CheckResult
     {
         $srcPath = getcwd() . DIRECTORY_SEPARATOR . 'src';
+        if (!is_dir($srcPath)) {
+            return $this->skip(['The "src/" directory does not exist. Static analysis skipped.']);
+        }
+
         $finder  = new Finder();
         $finder->files()->in($srcPath)->name('*.php');
 
@@ -55,7 +62,7 @@ final class ExceptionLeakCheck extends AbstractCheck
 
         foreach ($finder as $file) {
             $tokens   = token_get_all($file->getContents());
-            $filePath = $file->getRelativePathname();
+            $filePath = 'src/' . $file->getRelativePathname();
 
             for ($i = 0; $i < count($tokens); $i++) {
                 $token = $tokens[$i];
@@ -72,21 +79,25 @@ final class ExceptionLeakCheck extends AbstractCheck
 
                 // We found a call to a sensitive method. Now check the surrounding context.
                 if ($this->isInsideDangerousContext($tokens, $i)) {
-                    $violations[] = sprintf(
-                        'Potential sensitive leak via "%s()" in %s on line %d.',
-                        $method,
-                        $filePath,
-                        $token[2]
+                    $violations[] = new Finding(
+                        'AUD-EXCEPTION-001', Severity::MEDIUM,
+                        sprintf(
+                            'Potential sensitive leak via "%s()" in %s on line %d.',
+                            $method,
+                            $filePath,
+                            $token[2]
+                        ),
+                        confidence: Confidence::MEDIUM,
+                        file: $filePath, line: $token[2],
+                        cwe: 'CWE-209',
+                        remediation: 'Return a generic error and redact sensitive exception details in logs.',
                     );
                 }
             }
         }
 
         if (!empty($violations)) {
-            return $this->fail(
-                $violations,
-                'REMEDIATION: Do not log or display raw exception details. Use a custom error message for the user. For logging, wrap the exception in a custom "LoggableException" or use a dedicated logger processor to redact sensitive data.'
-            );
+            return $this->fail($violations);
         }
 
         return $this->pass(['Exception handling appears to be sanitized.']);

@@ -6,17 +6,21 @@
  * File: AutoloadFilesCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 4:44 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:07 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
+
 
 declare(strict_types=1);
 
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 
 final class AutoloadFilesCheck extends AbstractCheck
 {
@@ -81,10 +85,16 @@ final class AutoloadFilesCheck extends AbstractCheck
         }
 
         if (!empty($unauthorized)) {
-            return $this->fail(
-                ['The following files are registered in autoload.files but are not in the whitelist: ' . implode(', ', $unauthorized)],
-                'REMEDIATION: autoload.files executes globally on every request. Move logic to a class-based structure with PSR-4 autoloading. If this file is legitimate, add it to the WHITELIST in AutoloadFilesCheck.php.'
-            );
+            return $this->fail(array_map(
+                static fn (string $file) => new Finding(
+                    'AUD-AUTOLOAD-001', Severity::LOW,
+                    sprintf('Unapproved Composer autoload file "%s".', $file),
+                    confidence: Confidence::MEDIUM,
+                    file: 'composer.json',
+                    remediation: 'Review global initialization and move suitable logic to PSR-4 classes.',
+                ),
+                $unauthorized,
+            ));
         }
 
         return $this->pass(['All registered autoload files are within the security whitelist.']);

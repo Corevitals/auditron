@@ -6,8 +6,8 @@
  * File: CsrfConfigurationCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Monday December 14th 2026 5:17 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:07 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 
 final class CsrfConfigurationCheck extends AbstractConfigCheck
 {
@@ -42,7 +44,13 @@ final class CsrfConfigurationCheck extends AbstractConfigCheck
 
         // In Symfony, this can be a boolean `false` or an array `['enabled' => false]`
         if ($csrf === false || (is_array($csrf) && isset($csrf['enabled']) && $csrf['enabled'] === false)) {
-            $violations[] = 'Global CSRF protection is explicitly disabled in framework configuration.';
+            $violations[] = new Finding(
+                'AUD-CSRF-001', Severity::HIGH,
+                'Global CSRF protection is explicitly disabled in framework configuration.',
+                cwe: 'CWE-352',
+                documentationUrl: 'https://symfony.com/doc/current/security/csrf.html',
+                remediation: 'Enable framework.csrf_protection for session-backed forms.',
+            );
         }
 
         if (! empty($violations)) {

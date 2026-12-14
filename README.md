@@ -48,6 +48,24 @@ Run Auditron from the root of your Symfony project:
 php bin/auditron
 ```
 
+### JSON reporting
+
+Text is the default. To save a machine-readable report from the project root, redirect standard output.
+
+```bash
+vendor/bin/auditron --env=prod --format=json > auditron-report.json
+```
+
+The report is a single JSON object with `schemaVersion` (currently `1`), `environment`, `summary`, and `checks`. The summary contains `totalChecks`, `byStatus`, `totalFindings`, and `bySeverity`. Each check includes `checkName`, `status`, `messages`, and `findings`. Findings include all available metadata regardless of verbosity. Missing optional fields are `null`.
+
+To list high and critical findings with jq, run
+
+```bash
+jq '.checks[].findings[] | select(.severity == "high" or .severity == "critical")' auditron-report.json
+```
+
+A failed check still produces a complete report and returns exit code 1. In CI, collect the report even when the scan fails. An invalid environment returns exit code 2 with a JSON `error` instead of a scan report.
+
 ### Symfony configuration environment
 
 Auditron defaults to `prod`. Select another environment from the project root with `vendor/bin/auditron --env=test`.
@@ -64,28 +82,28 @@ Within each file, local imports load first, followed by base settings and then t
 
 This is a static approximation. Auditron does not boot the kernel, execute PHP configuration, read runtime secrets, or reproduce bundle-specific normalization and defaults. Unsupported files such as PHP and XML, unresolved imports, and dynamic settings in inspected sections produce warnings. Malformed YAML, circular imports, and missing required import files fail the configuration checks.
 
-Example:
+### Findings and severity
+
+A check can produce several findings. Each has a stable rule ID, a message, a severity (critical, high, medium, low, or info), and a confidence level (high, medium, or low). Severity describes impact. Confidence describes how certain the scanner is about the match.
+
+Run `vendor/bin/auditron -v` to include available file locations, CWE references, and documentation links. Merged configuration may have no single source location.
 
 ```text
-$ php bin/auditron
+15 checks performed | 11 passed | 0 warnings | 1 failed | 3 skipped
+2 findings | 0 critical | 1 high | 0 medium | 1 low | 0 info
 
-AUDITRON™ Security Inspection Unit v1.0
+Session Cookie Flags Audit
+--------------------------
 
-Scanning Symfony application...
-
-✔ Composer Security
-✔ CSRF Configuration
-✔ Session Cookie Flags
-⚠ Hardcoded Secrets
-✔ Weak Password Hashers
-✔ File Permissions
-
-Scan completed.
-
-13 checks performed
-1 warning
-0 critical issues
+  [HIGH] AUD-COOKIE-001  (high confidence)
+  Session cookie_httponly is explicitly set to false, exposing the session to XSS attacks via JavaScript.
+  Fix  Enable cookie_httponly.
+  CWE-1004
 ```
+
+Exit status follows check outcomes. Any failed check returns exit code 1, including failures that prevent a check from running. Warnings alone return 0. Composer advisories without a recognized severity default to medium.
+
+For custom checks, pass `Finding` objects to `fail()` or `warning()`. Read `CheckResult::$findings` for structured data or `CheckResult::$messages` for plain text. Legacy failure and warning strings receive the fallback ID `AUD-LEGACY-001` with low confidence.
 
 ---
 

@@ -6,8 +6,8 @@
  * File: HardcodedSecretsCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 4:10 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:06 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use Symfony\Component\Finder\Finder;
 
 final class HardcodedSecretsCheck extends AbstractCheck
@@ -68,7 +71,7 @@ final class HardcodedSecretsCheck extends AbstractCheck
         foreach ($finder as $file) {
             $contents   = $file->getContents();
             $tokens     = token_get_all($contents);
-            $filePath   = $file->getRelativePathname();
+            $filePath   = 'src/' . $file->getRelativePathname();
             $tokenCount = count($tokens);
 
             for ($i = 0; $i < $tokenCount; $i++) {
@@ -100,11 +103,18 @@ final class HardcodedSecretsCheck extends AbstractCheck
                     if ($lookahead !== null) {
                         // Ignore empty strings or very short placeholders like 'xxx'
                         if (strlen(trim($lookahead, "'\"")) > 4) {
-                            $violations[] = sprintf(
-                                'Potential hardcoded secret assigned to "%s" in %s on line %d.',
-                                $token[1],
-                                $filePath,
-                                $line
+                            $violations[] = new Finding(
+                                'AUD-SECRET-001', Severity::HIGH,
+                                sprintf(
+                                    'Potential hardcoded secret assigned to "%s" in %s on line %d.',
+                                    $token[1],
+                                    $filePath,
+                                    $line
+                                ),
+                                confidence: Confidence::MEDIUM,
+                                file: $filePath, line: $line,
+                                cwe: 'CWE-798',
+                                remediation: 'Verify the match, rotate exposed credentials and load them from a secret store.',
                             );
                         }
                     }

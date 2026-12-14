@@ -17,12 +17,15 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Tests;
 
 use Corevitals\Auditron\Check\CsrfConfigurationCheck;
+use Corevitals\Auditron\Check\HardcodedSecretsCheck;
 use Corevitals\Auditron\Check\InsecureFirewallCheck;
 use Corevitals\Auditron\Check\SessionCookieFlagsCheck;
 use Corevitals\Auditron\Check\WeakPasswordHashersCheck;
 use Corevitals\Auditron\Command\RunChecksCommand;
 use Corevitals\Auditron\Config\SymfonyConfigResolver;
 use Corevitals\Auditron\Domain\CheckStatus;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Severity;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Tester\CommandTester;
 
@@ -99,7 +102,7 @@ YAML);
             new InsecureFirewallCheck(), new WeakPasswordHashersCheck(),
         ]));
         self::assertSame(1, $tester->execute([]));
-        self::assertStringContainsString('4 critical issues', $tester->getDisplay());
+        self::assertStringContainsString('4 failed', $tester->getDisplay());
         self::assertSame(0, $tester->execute(['--env' => 'test']));
         self::assertSame(2, $tester->execute(['--env' => '../prod']));
     }
@@ -121,6 +124,55 @@ security: { password_hashers: { User: md5, Admin: '%algo%' } }
 YAML);
         self::assertSame(CheckStatus::WARNING, (new CsrfConfigurationCheck())->run()->status);
         self::assertSame(CheckStatus::FAILED, (new WeakPasswordHashersCheck())->run()->status);
+    }
+
+    public function testMixedFindingsPreserveMetadataAndCountSeparately(): void
+    {
+        file_put_contents('config/packages/session.yaml', <<<YAML
+framework:
+    session:
+        cookie_secure: auto
+        cookie_httponly: false
+        cookie_samesite: '%env(POLICY)%'
+YAML);
+        $check = new SessionCookieFlagsCheck();
+        $result = $check->run();
+        self::assertSame(CheckStatus::FAILED, $result->status);
+        self::assertSame(['AUD-COOKIE-001', 'AUD-COOKIE-003', 'AUD-CONFIG-003'], array_column($result->findings, 'ruleId'));
+        self::assertSame([Severity::HIGH, Severity::LOW, Severity::INFO], array_column($result->findings, 'severity'));
+        self::assertSame('CWE-1004', $result->findings[0]->cwe);
+        self::assertSame(array_column($result->findings, 'message'), $result->messages);
+
+        $tester = new CommandTester(new RunChecksCommand([$check]));
+        self::assertSame(1, $tester->execute([]));
+        self::assertStringContainsString('3 findings | 0 critical | 1 high | 0 medium | 1 low | 1 info', $tester->getDisplay());
+        self::assertStringContainsString('[HIGH] AUD-COOKIE-001', $tester->getDisplay());
+        self::assertStringContainsString('Enable cookie_httponly.', $tester->getDisplay());
+    }
+
+    public function testWarningOnlyExitCode(): void
+    {
+        file_put_contents('config/packages/app.yaml', "framework: { csrf_protection: '%env(CSRF)%' }");
+        $tester = new CommandTester(new RunChecksCommand([new CsrfConfigurationCheck()]));
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('[INFO] AUD-CONFIG-003', $tester->getDisplay());
+    }
+
+    public function testSourceFindingHasLocationWithoutLiteralValue(): void
+    {
+        mkdir('src');
+        file_put_contents('src/Example.php', <<<'PHP'
+<?php
+$password = 'fixture-only-value';
+PHP);
+        $result = (new HardcodedSecretsCheck())->run();
+        self::assertCount(1, $result->findings);
+        $finding = $result->findings[0];
+        self::assertSame('AUD-SECRET-001', $finding->ruleId);
+        self::assertSame('src/Example.php', $finding->file);
+        self::assertSame(2, $finding->line);
+        self::assertSame(Confidence::MEDIUM, $finding->confidence);
+        self::assertStringNotContainsString('fixture-only-value', $finding->message);
     }
 
     public function testUnknownCookiePolicyIsDistinctFromExplicitNull(): void

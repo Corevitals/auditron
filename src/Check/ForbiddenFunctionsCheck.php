@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use Symfony\Component\Finder\Finder;
 
 final class ForbiddenFunctionsCheck extends AbstractCheck
@@ -62,7 +65,7 @@ final class ForbiddenFunctionsCheck extends AbstractCheck
         foreach ($finder as $file) {
             $contents = $file->getContents();
             $tokens   = token_get_all($contents);
-            $filePath = $file->getRelativePathname();
+            $filePath = 'src/' . $file->getRelativePathname();
 
             foreach ($tokens as $index => $token) {
                 // Tokens are arrays for actionable code, or single strings for basic characters like '(' or ';'
@@ -76,7 +79,13 @@ final class ForbiddenFunctionsCheck extends AbstractCheck
 
                 // Check for die() and exit()
                 if ($tokenId === T_EXIT) {
-                    $violations[] = sprintf('Found forbidden construct "%s" in %s on line %d.', $token[1], $filePath, $line);
+                    $violations[] = new Finding(
+                        'AUD-DEBUGCODE-001', Severity::LOW,
+                        sprintf('Found forbidden construct "%s" in %s on line %d.', $token[1], $filePath, $line),
+                        confidence: Confidence::MEDIUM,
+                        file: $filePath, line: $line,
+                        remediation: 'Review whether terminating the request here is intentional.',
+                    );
                     continue;
                 }
 
@@ -105,7 +114,13 @@ final class ForbiddenFunctionsCheck extends AbstractCheck
                     }
 
                     if (!$isMethodCall) {
-                        $violations[] = sprintf('Found forbidden function "%s" in %s on line %d.', $token[1], $filePath, $line);
+                        $violations[] = new Finding(
+                            'AUD-DEBUGCODE-002', Severity::MEDIUM,
+                            sprintf('Found forbidden function "%s" in %s on line %d.', $token[1], $filePath, $line),
+                            confidence: Confidence::MEDIUM,
+                            file: $filePath, line: $line,
+                            remediation: 'Remove diagnostic calls from production code.',
+                        );
                     }
                 }
             }

@@ -6,8 +6,8 @@
  * File: ComposerSecurityCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 3:49 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:07 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,8 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use Symfony\Component\Process\Process;
 
 final class ComposerSecurityCheck extends AbstractCheck
@@ -52,18 +54,20 @@ final class ComposerSecurityCheck extends AbstractCheck
 
         // If STDOUT is empty but the process failed, Composer likely encountered a fatal error (e.g., missing binary).
         if ($output === '' && !$process->isSuccessful()) {
-            return $this->fail([
-                'Failed to execute composer audit. Ensure Composer is available in the system path.',
-                'Error: ' . $process->getErrorOutput()
-            ]);
+            return $this->fail([new Finding(
+                'AUD-COMPOSER-002', Severity::INFO,
+                'Composer audit failed to run.',
+                remediation: 'Verify Composer is available and rerun composer audit --locked.',
+            )]);
         }
 
         $decoded = json_decode($output, true);
 
         if (!is_array($decoded) || !array_key_exists('advisories', $decoded)) {
-            return $this->fail([
-                'Failed to parse Composer audit JSON output. The structure may be malformed or unexpected.'
-            ]);
+            return $this->fail([new Finding(
+                'AUD-COMPOSER-003', Severity::INFO,
+                'Failed to parse Composer audit JSON output.',
+            )]);
         }
 
         if (empty($decoded['advisories'])) {
@@ -82,7 +86,13 @@ final class ComposerSecurityCheck extends AbstractCheck
                     $message .= sprintf(' (%s)', $link);
                 }
 
-                $violations[] = $message;
+                $severity = Severity::tryFrom(strtolower((string) ($advisory['severity'] ?? '')));
+                $violations[] = new Finding(
+                    'AUD-COMPOSER-001', $severity ?? Severity::MEDIUM, $message,
+                    file: 'composer.lock',
+                    remediation: 'Review the advisory and upgrade to a patched release.',
+                    documentationUrl: $link !== '' ? $link : null,
+                );
             }
         }
 

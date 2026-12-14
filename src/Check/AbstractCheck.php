@@ -6,8 +6,8 @@
  * File: AbstractCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 3:23 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:07 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -19,6 +19,7 @@ namespace Corevitals\Auditron\Check;
 use Corevitals\Auditron\Contract\CheckInterface;
 use Corevitals\Auditron\Domain\CheckResult;
 use Corevitals\Auditron\Domain\CheckStatus;
+use Corevitals\Auditron\Domain\Finding;
 
 abstract class AbstractCheck implements CheckInterface
 {
@@ -31,7 +32,7 @@ abstract class AbstractCheck implements CheckInterface
     }
 
     /**
-     * @param array<int, string> $messages
+     * @param list<Finding|string> $messages
      */
     protected function fail(array $messages = []): CheckResult
     {
@@ -39,7 +40,7 @@ abstract class AbstractCheck implements CheckInterface
     }
 
     /**
-     * @param array<int, string> $messages
+     * @param list<Finding|string> $messages
      */
     protected function warning(array $messages = []): CheckResult
     {

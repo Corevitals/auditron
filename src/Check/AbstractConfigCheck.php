@@ -6,8 +6,8 @@
  * File: AbstractConfigCheck.php
  * Created: Monday, December 14th 2026
  * -----
- * Last Modified: Monday December 14th 2026 5:16 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:07 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -18,6 +18,8 @@ namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Config\SymfonyConfigResolver;
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use RuntimeException;
 
 abstract class AbstractConfigCheck extends AbstractCheck
@@ -35,10 +37,16 @@ abstract class AbstractConfigCheck extends AbstractCheck
         try {
             $config = $resolver->resolve(static::SECTION);
         } catch (RuntimeException $e) {
-            return $this->fail([$e->getMessage()]);
+            return $this->fail([new Finding(
+                'AUD-CONFIG-001', Severity::INFO, $e->getMessage(),
+                remediation: 'Correct the configuration and rerun the scan.',
+            )]);
         }
 
-        $warnings = $resolver->warnings();
+        $warnings = array_map(
+            static fn (string $message) => new Finding('AUD-CONFIG-002', Severity::INFO, $message),
+            $resolver->warnings(),
+        );
         if ($config === null) {
             return $warnings
                 ? $this->warning($warnings)
@@ -47,7 +55,11 @@ abstract class AbstractConfigCheck extends AbstractCheck
 
         foreach (static::SETTINGS as $key) {
             if (isset($config[$key]) && $this->containsDynamicValues($config[$key])) {
-                $warnings[] = "Cannot fully resolve " . static::SECTION . ".$key statically.";
+                $warnings[] = new Finding(
+                    'AUD-CONFIG-003', Severity::INFO,
+                    "Cannot fully resolve " . static::SECTION . ".$key statically.",
+                    remediation: 'Verify the effective value in the target environment.',
+                );
             }
         }
         $result = $this->inspect($config);
@@ -55,7 +67,9 @@ abstract class AbstractConfigCheck extends AbstractCheck
             return $result;
         }
 
-        return $result->isSuccessful() ? $this->warning($warnings) : $this->fail([...$result->messages, ...$warnings]);
+        $findings = [...$result->findings, ...$warnings];
+
+        return $result->isSuccessful() ? $this->warning($findings) : $this->fail($findings);
     }
 
     protected static function isDynamic(mixed $value): bool

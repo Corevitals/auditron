@@ -6,8 +6,8 @@
  * File: SensitiveExposureCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 4:55 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:08 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 use Symfony\Component\Finder\Finder;
 
 final class SensitiveExposureCheck extends AbstractCheck
@@ -38,6 +41,10 @@ final class SensitiveExposureCheck extends AbstractCheck
     public function run(): CheckResult
     {
         $srcPath = getcwd() . DIRECTORY_SEPARATOR . 'src';
+        if (!is_dir($srcPath)) {
+            return $this->skip(['The "src/" directory does not exist. Static analysis skipped.']);
+        }
+
         $finder = new Finder();
         $finder->files()->in($srcPath)->name('*.php');
 
@@ -45,7 +52,7 @@ final class SensitiveExposureCheck extends AbstractCheck
 
         foreach ($finder as $file) {
             $tokens = token_get_all($file->getContents());
-            $filePath = $file->getRelativePathname();
+            $filePath = 'src/' . $file->getRelativePathname();
 
             for ($i = 0; $i < count($tokens); $i++) {
                 $token = $tokens[$i];
@@ -57,7 +64,13 @@ final class SensitiveExposureCheck extends AbstractCheck
                     // Peek at the first argument
                     $arg = $this->getArgument($tokens, $i + 1);
                     if ($arg !== null && in_array(trim($arg, "'\""), self::DANGEROUS_INI_SETTINGS, true)) {
-                        $violations[] = sprintf('Potentially dangerous ini_set("%s") found in %s on line %d.', $arg, $filePath, $token[2]);
+                        $violations[] = new Finding(
+                            'AUD-EXPOSURE-001', Severity::MEDIUM,
+                            sprintf('Potentially dangerous ini_set("%s") found in %s on line %d.', $arg, $filePath, $token[2]),
+                            confidence: Confidence::MEDIUM,
+                            file: $filePath, line: $token[2],
+                            remediation: 'Review runtime INI overrides against production defaults.',
+                        );
                     }
                 }
 
@@ -67,7 +80,14 @@ final class SensitiveExposureCheck extends AbstractCheck
                     if ($methodName !== null && in_array(strtolower($methodName), self::LOGGER_METHODS, true)) {
                         // Check if a sensitive variable is passed in the next few tokens
                         if ($this->hasSensitiveConcatenation($tokens, $i + 1)) {
-                            $violations[] = sprintf('Potential sensitive data logging detected in method "->%s()" in %s on line %d.', $methodName, $filePath, $token[2]);
+                            $violations[] = new Finding(
+                                'AUD-EXPOSURE-002', Severity::HIGH,
+                                sprintf('Potential sensitive data logging detected in method "->%s()" in %s on line %d.', $methodName, $filePath, $token[2]),
+                                confidence: Confidence::MEDIUM,
+                                file: $filePath, line: $token[2],
+                                cwe: 'CWE-532',
+                                remediation: 'Redact sensitive values before logging.',
+                            );
                         }
                     }
                 }
@@ -75,10 +95,7 @@ final class SensitiveExposureCheck extends AbstractCheck
         }
 
         if (!empty($violations)) {
-            return $this->fail(
-                $violations,
-                'Remediation: 1) Move INI configuration to php.ini or environment files. 2) For logging, use a "masking" utility to redact sensitive values before they hit the logger.'
-            );
+            return $this->fail($violations);
         }
 
         return $this->pass(['No runtime INI overrides or obvious sensitive logging patterns found.']);

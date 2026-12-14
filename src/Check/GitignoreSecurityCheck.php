@@ -6,8 +6,8 @@
  * File: GitignoreSecurityCheck.php
  * Created: Sunday, June 28th 2026
  * -----
- * Last Modified: Sunday June 28th 2026 3:59 pm
- * Modified By: Timothy Lorens (tlorens@corevitals.com>)
+ * Last Modified: Monday December 14th 2026 6:08 pm
+ * Modified By: Timothy Lorens (tlorens@corevitals.com)
  * -----
  * Copyright 2020 - 2026, CoreVitals, LLC
  */
@@ -17,6 +17,9 @@ declare(strict_types=1);
 namespace Corevitals\Auditron\Check;
 
 use Corevitals\Auditron\Domain\CheckResult;
+use Corevitals\Auditron\Domain\Confidence;
+use Corevitals\Auditron\Domain\Finding;
+use Corevitals\Auditron\Domain\Severity;
 
 final class GitignoreSecurityCheck extends AbstractCheck
 {
@@ -48,22 +51,31 @@ final class GitignoreSecurityCheck extends AbstractCheck
 
         if (!file_exists($gitignorePath)) {
             return $this->fail([
-                'No .gitignore file found in the project root.',
-                'This poses a massive risk for accidentally committing sensitive files.'
+                new Finding(
+                    'AUD-GIT-003', Severity::MEDIUM, 'No .gitignore file found in the project root.',
+                    remediation: 'Add ignore rules for local configuration and private keys.',
+                ),
             ]);
         }
 
         $contents = file_get_contents($gitignorePath);
 
         if ($contents === false) {
-            return $this->fail(['Unable to read the contents of .gitignore.']);
+            return $this->fail([new Finding(
+                'AUD-GIT-004', Severity::INFO, 'Unable to read the contents of .gitignore.',
+            )]);
         }
 
         $violations = [];
 
         foreach (self::REQUIRED_IGNORES as $name => $regex) {
             if (!preg_match('/' . $regex . '/m', $contents)) {
-                $violations[] = sprintf('Missing strict ignore rule for "%s".', $name);
+                $violations[] = new Finding(
+                    'AUD-GIT-001', Severity::MEDIUM,
+                    sprintf('Missing strict ignore rule for "%s".', $name),
+                    file: '.gitignore',
+                    remediation: 'Add the missing pattern to .gitignore.',
+                );
             }
         }
 
@@ -71,7 +83,13 @@ final class GitignoreSecurityCheck extends AbstractCheck
         if (!preg_match('/^\s*\*\.pem\s*$/m', $contents) && !preg_match('/^\s*\*\.key\s*$/m', $contents)) {
             // We issue this as a standard violation rather than a failure, as not all projects use local certs/keys,
             // but it is an enterprise best practice to proactively ignore them.
-            $violations[] = 'Consider adding "*.pem" and "*.key" to .gitignore to prevent accidental SSL/JWT key exposure.';
+            $violations[] = new Finding(
+                'AUD-GIT-002', Severity::LOW,
+                'Consider adding "*.pem" and "*.key" to .gitignore to prevent accidental SSL/JWT key exposure.',
+                confidence: Confidence::MEDIUM,
+                file: '.gitignore',
+                remediation: 'Ignore private key files used by this project.',
+            );
         }
 
         if (!empty($violations)) {
